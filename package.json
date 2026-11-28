@@ -1,13 +1,1 @@
-{
-  "name": "aducate-mp3-player-vercel-mongodb",
-  "version": "1.0.1",
-  "private": true,
-  "scripts": {
-    "start": "node server.js"
-  },
-  "dependencies": {
-    "express": "^4.21.2",
-    "mongodb": "^6.12.0",
-    "multer": "^2.0.0"
-  }
-}
+{"name":"aducate-mp3-player-backend","version":"1.0.0","private":true,"scripts":{"start":"node server.js"},"dependencies":{"express":"^4.21.2","mongodb":"^6.12.0","multer":"^2.0.0"}}
