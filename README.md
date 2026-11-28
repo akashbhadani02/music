@@ -17,3 +17,6 @@ User accounts, music upload to MongoDB GridFS (chunked API upload), public libra
 - Vercel serverless cold starts, upload duration and request limits apply. Chunking avoids sending the whole file in one request but is not a guarantee for all file sizes/devices. Consider a dedicated server host if users routinely upload larger tracks.
 - No search-by-recommendation, robust playlist UI, shareable playlist, or production abuse controls. Only upload music you have the legal rights to distribute.
 - Background/lock-screen playback varies by browser and device. Media session controls are not fully integrated yet.
+
+## Guest uploads and batch uploads
+The upload section supports selecting multiple audio files at once and uploading without registering or signing in. For batch uploads, each song's title is derived from its filename; artist defaults to `Unknown Artist` unless a shared artist name is entered. The public upload API is intentionally open, so deploy with abuse controls/storage quotas if exposed publicly. Audio upload remains capped at 25MB per file.
