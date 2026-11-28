@@ -1,31 +1,19 @@
-# Aducate Music — MongoDB API + Vercel
+# Aducate Music — MongoDB-backed music community starter
 
-Starter project: Spotify-style frontend UI + Express/Mongoose API.
+User accounts, music upload to MongoDB GridFS (chunked API upload), public library, player, basic playlists, and uploader-owned deletion.
 
 ## Deploy
-1. Create MongoDB Atlas cluster and DB user; copy connection string.
-2. Upload all files to GitHub.
-3. Import repo in Vercel.
-4. Environment Variables in Vercel:
-   - `MONGODB_URI` (Atlas URI)
-   - `JWT_SECRET` (strong random secret)
-5. Build command `npm run build`, output `dist`; deployment config is `vercel.json`.
+- Push repository to GitHub and import into Vercel.
+- Vercel environment variables: `MONGODB_URI` and `JWT_SECRET` (strong secret).
+- Configure build `npm run build`, output directory `dist`. The provided `vercel.json` routes API.
+- Atlas Network Access allow connections from Vercel (often `0.0.0.0/0` is needed for serverless; restrict where possible), and create database user.
+- Register an account, log in, then upload a track. File chunks are stored in MongoDB temporarily, then merged into GridFS. Max file 25MB.
+- Register does not auto-login; after registering, switch to Login and sign in.
 
-## API endpoints
-- GET `/api/health`
-- POST `/api/register` `{name,email,password}`
-- POST `/api/login` `{email,password}` returns JWT
-- GET `/api/songs`
-- POST `/api/songs` JWT `{title,artist,album,art,audioUrl}`
-- DELETE `/api/songs/:id` JWT, owner only
-- GET `/api/playlists` JWT
-- POST `/api/playlists` JWT `{name}`
-- POST `/api/playlists/:id/songs` JWT `{songId}`
-- DELETE `/api/playlists/:id/songs/:songId` JWT
-- DELETE `/api/playlists/:id` JWT
-
-## Music file hosting
-This serverless deployment stores track metadata/URLs in MongoDB; it does not upload large audio files into MongoDB or Vercel functions. Upload audio files to a storage provider (Cloudinary, Supabase Storage, S3, etc.) or a hosting bucket and store the playable URL as `audioUrl`. Cover images similarly can be external URLs.
-
-## Important limitation
-This package includes the API/backend starter but the existing frontend UI is still demo-based and does not yet have admin upload UI or wire every endpoint into the interface. Background playback/lock-screen behavior is browser/device-dependent and not guaranteed in a website. Use only audio you have rights to stream.
+## API
+`/api/register`, `/api/login`, `/api/songs`, `/api/audio/:id`, `/api/upload/start`, `/api/upload/:id/chunk`, `/api/upload/:id/finish`, song delete, playlists.
+## Important caveats
+- This is a functional starter, not a fully hardened commercial service. The library endpoint currently exposes uploaded metadata and the audio URLs to everyone. Basic upload ownership checks and hashed passwords are implemented; no moderator/admin role.
+- Vercel serverless cold starts, upload duration and request limits apply. Chunking avoids sending the whole file in one request but is not a guarantee for all file sizes/devices. Consider a dedicated server host if users routinely upload larger tracks.
+- No search-by-recommendation, robust playlist UI, shareable playlist, or production abuse controls. Only upload music you have the legal rights to distribute.
+- Background/lock-screen playback varies by browser and device. Media session controls are not fully integrated yet.
