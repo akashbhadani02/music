@@ -1,19 +1,69 @@
-import express from "express";import cors from "cors";import jwt from "jsonwebtoken";import bcrypt from "bcryptjs";import {MongoClient,ObjectId,GridFSBucket} from "mongodb";
-const app=express();app.use(cors());app.use(express.json({limit:"1.5mb"}));
-let client,db,bucket;async function connect(){if(db)return;client=new MongoClient(process.env.MONGODB_URI);await client.connect();db=client.db();bucket=new GridFSBucket(db,{bucketName:"audio"});}
-const users=()=>db.collection("users"),songs=()=>db.collection("songs"),playlists=()=>db.collection("playlists"),parts=()=>db.collection("uploadparts");
-const auth=async(req,res,next)=>{try{await connect();const token=(req.headers.authorization||"").replace(/^Bearer /,"");req.user=jwt.verify(token,process.env.JWT_SECRET);next();}catch(e){res.status(401).json({error:"Please sign in"});}};
-app.get("/api/health",async(req,res)=>{try{await connect();res.json({ok:true});}catch(e){res.status(500).json({error:e.message});}});
-app.post("/api/register",async(req,res)=>{try{await connect();const{name,email,password}=req.body;if(!name||!email||!password||password.length<6)return res.status(400).json({error:"Name, email and password (6+ characters) required"});if(await users().findOne({email:email.toLowerCase()}))return res.status(409).json({error:"Email already exists"});let id=new ObjectId();await users().insertOne({_id:id,name,email:email.toLowerCase(),password:await bcrypt.hash(password,10)});res.status(201).json({user:{id:id.toString(),name,email:email.toLowerCase()}});}catch(e){res.status(500).json({error:e.message});}});
-app.post("/api/login",async(req,res)=>{try{await connect();let u=await users().findOne({email:(req.body.email||"").toLowerCase()});if(!u||!await bcrypt.compare(req.body.password||"",u.password))return res.status(401).json({error:"Invalid login"});let token=jwt.sign({id:u._id.toString(),name:u.name},process.env.JWT_SECRET,{expiresIn:"7d"});res.json({token,user:{id:u._id.toString(),name:u.name,email:u.email}});}catch(e){res.status(500).json({error:e.message});}});
-app.get("/api/songs",async(req,res)=>{try{await connect();res.json(await songs().find().sort({createdAt:-1}).toArray());}catch(e){res.status(500).json({error:e.message});}});
-app.get("/api/audio/:id",async(req,res)=>{try{await connect();if(!ObjectId.isValid(req.params.id))return res.status(400).end();const id=new ObjectId(req.params.id);const f=await db.collection("audio.files").findOne({_id:id});if(!f)return res.status(404).end();const size=f.length,range=req.headers.range;res.set("Content-Type",f.metadata?.contentType||"audio/mpeg");res.set("Accept-Ranges","bytes");res.set("Cache-Control","no-store");if(range){const m=/^bytes=(\d*)-(\d*)$/.exec(range);if(!m){res.set("Content-Range",`bytes */${size}`);return res.status(416).end();}let start=m[1]?Number(m[1]):0,end=m[2]?Number(m[2]):size-1;if(!m[1]&&m[2]){const suffix=Number(m[2]);start=Math.max(0,size-suffix);end=size-1;}if(!Number.isFinite(start)||!Number.isFinite(end)||start>=size||end<start){res.set("Content-Range",`bytes */${size}`);return res.status(416).end();}end=Math.min(end,size-1);res.status(206);res.set("Content-Range",`bytes ${start}-${end}/${size}`);res.set("Content-Length",String(end-start+1));const stream=bucket.openDownloadStream(id,{start,end:end+1});stream.on("error",()=>{if(!res.headersSent)res.status(500);res.end();});stream.pipe(res);}else{res.set("Content-Length",String(size));const stream=bucket.openDownloadStream(id);stream.on("error",()=>{if(!res.headersSent)res.status(500);res.end();});stream.pipe(res);}}catch(e){if(!res.headersSent)res.status(500);res.end();}});
-app.post("/api/upload/start",async(req,res)=>{try{let{title,artist,album,art,fileName,contentType,size}=req.body;if(!title||!artist||!fileName||!size)return res.status(400).json({error:"Track details and file information required"});let id=new ObjectId();await db.collection("uploadjobs").insertOne({_id:id,user:"guest",title,artist,album:album||"",art:art||"",fileName,contentType:contentType||"audio/mpeg",size,createdAt:new Date()});res.json({uploadId:id.toString(),chunkSize:700*1024});}catch(e){res.status(500).json({error:e.message});}});
-app.post("/api/upload/:id/chunk",async(req,res)=>{try{let job=await db.collection("uploadjobs").findOne({_id:new ObjectId(req.params.id),user:"guest"});if(!job)return res.status(404).json({error:"Upload not found"});let{index,data}=req.body;if(typeof data!=="string")return res.status(400).json({error:"Chunk data required"});let buffer=Buffer.from(data,"base64");await parts().insertOne({uploadId:job._id,index,buffer,user:"guest"});res.json({ok:true});}catch(e){res.status(500).json({error:e.message});}});
-app.post("/api/upload/:id/finish",async(req,res)=>{try{let job=await db.collection("uploadjobs").findOne({_id:new ObjectId(req.params.id),user:"guest"});if(!job)return res.status(404).json({error:"Upload not found"});let cursor=parts().find({uploadId:job._id}).sort({index:1});let stream=bucket.openUploadStream(job.fileName,{contentType:job.contentType,metadata:{owner:"guest"}});let total=0;try{for await (const c of cursor){const raw=c.buffer;const buf=Buffer.isBuffer(raw)?raw:(raw?.value?Buffer.from(raw.value(true)):Buffer.from(raw?.buffer||raw));total+=buf.length;if(!stream.write(buf))await new Promise(resolve=>stream.once("drain",resolve));}if(total!==job.size){stream.destroy();return res.status(400).json({error:"Upload chunks incomplete"});}stream.end();await new Promise((resolve,reject)=>{stream.on("finish",resolve);stream.on("error",reject);});}catch(err){stream.destroy(err);throw err;}let song={title:job.title,artist:job.artist,album:job.album,art:job.art,audioId:stream.id.toString(),owner:"guest",createdAt:new Date()};let result=await songs().insertOne(song);await parts().deleteMany({uploadId:job._id});await db.collection("uploadjobs").deleteOne({_id:job._id});res.json({...song,_id:result.insertedId.toString()});}catch(e){res.status(500).json({error:e.message});}});
-app.delete("/api/songs/:id",auth,async(req,res)=>{try{let s=await songs().findOne({_id:new ObjectId(req.params.id)});if(!s)return res.status(404).json({error:"Song not found"});if(s.owner!==req.user.id)return res.status(403).json({error:"Only uploader can delete"});await songs().deleteOne({_id:s._id});if(s.audioId)await bucket.delete(new ObjectId(s.audioId)).catch(()=>{});res.json({ok:true});}catch(e){res.status(500).json({error:e.message});}});
-app.post("/api/playlists",auth,async(req,res)=>{try{let p={name:req.body.name||"My Playlist",owner:req.user.id,songs:[],createdAt:new Date()};let r=await playlists().insertOne(p);res.json({...p,_id:r.insertedId.toString()});}catch(e){res.status(500).json({error:e.message});}});
-app.get("/api/playlists",auth,async(req,res)=>{try{res.json(await playlists().find({owner:req.user.id}).toArray());}catch(e){res.status(500).json({error:e.message});}});
-app.post("/api/playlists/:id/songs",auth,async(req,res)=>{try{await playlists().updateOne({_id:new ObjectId(req.params.id),owner:req.user.id},{$addToSet:{songs:req.body.songId}});res.json({ok:true});}catch(e){res.status(500).json({error:e.message});}});
-app.delete("/api/playlists/:id/songs/:songId",auth,async(req,res)=>{try{await playlists().updateOne({_id:new ObjectId(req.params.id),owner:req.user.id},{$pull:{songs:req.params.songId}});res.json({ok:true});}catch(e){res.status(500).json({error:e.message});}});
-export default app;
+const express = require('express');
+const multer = require('multer');
+const { MongoClient, GridFSBucket, ObjectId } = require('mongodb');
+const path = require('path');
+const fs = require('fs');
+const { pipeline } = require('stream/promises');
+
+const app = express();
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+const tmpDir = process.env.VERCEL ? '/tmp' : path.join(__dirname, 'tmp');
+if (!process.env.VERCEL) fs.mkdirSync(tmpDir, { recursive: true });
+const upload = multer({ dest: tmpDir }); // platform request limits still apply
+let db, bucket, connecting;
+const client = new MongoClient(process.env.MONGODB_URI);
+async function ready() {
+  if (db) return;
+  if (!connecting) connecting = client.connect().then(() => {
+    db = client.db(process.env.DB_NAME || 'aducate_music');
+    bucket = new GridFSBucket(db, { bucketName: 'audio' });
+  });
+  await connecting;
+}
+function validId(id) { return ObjectId.isValid(id); }
+
+app.get('/api/health', async (req, res) => { try { await ready(); res.json({ ok: true }); } catch (e) { res.status(500).json({ ok: false, error: e.message }); } });
+app.get('/api/songs', async (req, res) => {
+  try { await ready(); const files = await db.collection('audio.files').find({}, { projection: { filename: 1, length: 1, metadata: 1, uploadDate: 1 } }).sort({ uploadDate: -1 }).toArray();
+    res.json(files.map(f => ({ id: f._id.toString(), name: f.metadata?.name || f.filename, artist: f.metadata?.artist || '', size: f.length, uploadedAt: f.uploadDate }))); }
+  catch (e) { res.status(500).json({ error: 'Could not load library', detail: e.message }); }
+});
+app.post('/api/upload', upload.single('file'), async (req, res) => {
+  const tempPath = req.file?.path;
+  if (!req.file) return res.status(400).json({ error: 'Choose an audio file first.' });
+  try {
+    await ready();
+    const original = path.basename(req.file.originalname || 'audio');
+    const name = String(req.body.name || original.replace(/\.[^.]+$/, '')).slice(0, 250);
+    const artist = String(req.body.artist || '').slice(0, 250);
+    const contentType = req.file.mimetype || 'application/octet-stream';
+    const up = bucket.openUploadStream(original, { metadata: { name, artist, contentType } });
+    await pipeline(fs.createReadStream(tempPath), up);
+    res.status(201).json({ id: up.id.toString(), name });
+  } catch (e) { if (!res.headersSent) res.status(500).json({ error: 'Upload failed', detail: e.message }); }
+  finally { if (tempPath) fs.unlink(tempPath, () => {}); }
+});
+app.get('/api/audio/:id', async (req, res) => {
+  try {
+    await ready(); if (!validId(req.params.id)) return res.sendStatus(400);
+    const id = new ObjectId(req.params.id); const file = await db.collection('audio.files').findOne({ _id: id });
+    if (!file) return res.sendStatus(404);
+    const range = req.headers.range; res.setHeader('Content-Type', file.metadata?.contentType || 'audio/mpeg'); res.setHeader('Accept-Ranges', 'bytes');
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range); if (!match) return res.status(416).set('Content-Range', `bytes */${file.length}`).end();
+      let start = match[1] ? Number(match[1]) : Math.max(0, file.length - Number(match[2]));
+      let end = match[2] && match[1] ? Number(match[2]) : file.length - 1;
+      if (!match[1] && match[2]) end = file.length - 1;
+      end = Math.min(end, file.length - 1);
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= file.length) return res.status(416).set('Content-Range', `bytes */${file.length}`).end();
+      res.status(206); res.setHeader('Content-Range', `bytes ${start}-${end}/${file.length}`); res.setHeader('Content-Length', end - start + 1);
+      bucket.openDownloadStream(id, { start, end: end + 1 }).on('error', e => { if (!res.headersSent) res.status(500); res.destroy(e); }).pipe(res);
+    } else { res.setHeader('Content-Length', file.length); bucket.openDownloadStream(id).pipe(res); }
+  } catch (e) { if (!res.headersSent) res.status(500).send(e.message); else res.destroy(e); }
+});
+app.delete('/api/songs/:id', async (req, res) => { try { await ready(); if (!validId(req.params.id)) return res.sendStatus(400); await bucket.delete(new ObjectId(req.params.id)); res.json({ ok: true }); } catch (e) { res.status(500).json({ error: e.message }); } });
+app.delete('/api/songs', async (req, res) => { try { await ready(); const files = await db.collection('audio.files').find({}, { projection: { _id: 1 } }).toArray(); for (const f of files) await bucket.delete(f._id); res.json({ ok: true, deleted: files.length }); } catch (e) { res.status(500).json({ error: e.message }); } });
+app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+module.exports = app;
+if (require.main === module) { const port = process.env.PORT || 3000; app.listen(port, () => console.log('Aducate MP3 Player listening on', port)); }
