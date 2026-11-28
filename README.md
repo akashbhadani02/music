@@ -1,13 +1,11 @@
-# Aducate Normal MP3 Player — Vercel + MongoDB
+# Aducate MP3 Player — Vercel + MongoDB (routing fix)
 
-## Deploy
-1. Upload this folder's contents to GitHub.
-2. Import the repo in Vercel; deploy with the included `vercel.json`.
-3. Vercel Project Settings → Environment Variables: `MONGODB_URI` (Atlas connection string) and `DB_NAME` (`aducate_music`).
-4. Redeploy after setting variables.
+1. Upload these project files to the **root** of your GitHub repository (not an enclosing folder).
+2. Import/connect the repository in Vercel.
+3. Vercel Settings → Environment Variables: add `MONGODB_URI` (Atlas URI) and `DB_NAME` (`aducate_music`).
+4. Redeploy.
+5. Visit `/api/health` on your deployment to check the backend/MongoDB connection.
 
-## Notes
-- MongoDB GridFS stores songs and playback is streamed with byte-range support.
-- Uploads are public and deletion is public; no login/authentication.
-- Vercel serverless request/response, duration, and temporary storage limits apply. This is not truly unlimited upload; large files/many uploads may fail on Vercel. For large media use object storage/direct upload or a dedicated backend.
-- Never commit MongoDB credentials.
+Uploads and deletion are public (no login), so anyone with the site can add/remove songs. GridFS streaming supports byte-range requests.
+
+**Hosting limits:** Vercel serverless has request, runtime, temporary-file and response limits; this cannot guarantee arbitrarily large uploads. ZIP/source syntax checked, but no live Vercel or MongoDB test was performed.

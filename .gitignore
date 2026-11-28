@@ -1,4 +1,6 @@
 node_modules/
 .env
-.tmp/
+.env.*
+!.env.example
+.vercel/
 tmp/
