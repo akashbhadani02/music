@@ -20,3 +20,8 @@ User accounts, music upload to MongoDB GridFS (chunked API upload), public libra
 
 ## Guest uploads and batch uploads
 The upload section supports selecting multiple audio files at once and uploading without registering or signing in. For batch uploads, each song's title is derived from its filename; artist defaults to `Unknown Artist` unless a shared artist name is entered. The public upload API is intentionally open, so deploy with abuse controls/storage quotas if exposed publicly. Audio upload remains capped at 25MB per file.
+
+
+## Large and multiple uploads
+
+This version removes the application-level 25 MB per-file limit and uploads files in small chunks. It can queue multiple selected audio files. Actual upload size and total capacity still depend on hosting execution/time limits, MongoDB Atlas storage and quotas, network stability, and browser memory; it is not literally unlimited. For very large files or reliably unlimited-scale uploads, use direct object-storage uploads (such as S3-compatible storage) rather than passing data through Vercel functions.
