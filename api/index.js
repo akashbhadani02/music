@@ -7,7 +7,8 @@ const { pipeline } = require('stream/promises');
 
 const app = express();
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+const publicDir = path.join(__dirname, '..', 'public');
+app.use(express.static(publicDir));
 const tmpDir = process.env.VERCEL ? '/tmp' : path.join(__dirname, 'tmp');
 if (!process.env.VERCEL) fs.mkdirSync(tmpDir, { recursive: true });
 const upload = multer({ dest: tmpDir }); // platform request limits still apply
@@ -64,6 +65,6 @@ app.get('/api/audio/:id', async (req, res) => {
 });
 app.delete('/api/songs/:id', async (req, res) => { try { await ready(); if (!validId(req.params.id)) return res.sendStatus(400); await bucket.delete(new ObjectId(req.params.id)); res.json({ ok: true }); } catch (e) { res.status(500).json({ error: e.message }); } });
 app.delete('/api/songs', async (req, res) => { try { await ready(); const files = await db.collection('audio.files').find({}, { projection: { _id: 1 } }).toArray(); for (const f of files) await bucket.delete(f._id); res.json({ ok: true, deleted: files.length }); } catch (e) { res.status(500).json({ error: e.message }); } });
-app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('*', (req, res) => res.sendFile(path.join(publicDir, 'index.html')));
 module.exports = app;
 if (require.main === module) { const port = process.env.PORT || 3000; app.listen(port, () => console.log('Aducate MP3 Player listening on', port)); }
