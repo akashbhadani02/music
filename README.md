@@ -1,28 +1,31 @@
-# Aducate Music — MongoDB Backend + Vercel
+# Aducate Music — MongoDB API + Vercel
 
-React/Vite frontend and Express/Mongoose API, designed for Vercel deployment.
+Starter project: Spotify-style frontend UI + Express/Mongoose API.
 
-## Setup
-1. Create a MongoDB Atlas database. Allow your deployment IP/network access (Atlas network access configuration).
-2. Create a database user and copy the connection string. URL-encode special characters in its password if necessary.
-3. Add environment variables in Vercel Project Settings > Environment Variables:
-   - `MONGODB_URI`: Atlas connection string
-   - `JWT_SECRET`: long, random secret
-4. Upload this project to GitHub and import it into Vercel.
-5. Build command: `npm run build`; output directory: `dist`. `vercel.json` routes `/api/*` to the Express serverless API.
-6. Locally: `npm install`, create `.env` based on `.env.example`, then `npm run dev` (frontend). For local API testing, run API with a server wrapper or deploy to Vercel; API file is serverless-oriented.
+## Deploy
+1. Create MongoDB Atlas cluster and DB user; copy connection string.
+2. Upload all files to GitHub.
+3. Import repo in Vercel.
+4. Environment Variables in Vercel:
+   - `MONGODB_URI` (Atlas URI)
+   - `JWT_SECRET` (strong random secret)
+5. Build command `npm run build`, output `dist`; deployment config is `vercel.json`.
 
 ## API endpoints
 - GET `/api/health`
-- POST `/api/register` JSON `{name,email,password}`
-- POST `/api/login` JSON `{email,password}` returns JWT
-- GET `/api/songs` public
-- POST `/api/songs` (JWT) JSON `{title,artist,album,art,audioUrl}`
-- DELETE `/api/songs/:id` (JWT; only song owner)
-- GET `/api/playlists` (JWT)
-- POST `/api/playlists` (JWT) JSON `{name}`
-- POST `/api/playlists/:id/songs` (JWT) JSON `{songId}`
-- DELETE `/api/playlists/:id` (JWT)
+- POST `/api/register` `{name,email,password}`
+- POST `/api/login` `{email,password}` returns JWT
+- GET `/api/songs`
+- POST `/api/songs` JWT `{title,artist,album,art,audioUrl}`
+- DELETE `/api/songs/:id` JWT, owner only
+- GET `/api/playlists` JWT
+- POST `/api/playlists` JWT `{name}`
+- POST `/api/playlists/:id/songs` JWT `{songId}`
+- DELETE `/api/playlists/:id/songs/:songId` JWT
+- DELETE `/api/playlists/:id` JWT
 
-## Important
-The demo UI still plays sample audio URLs and doesn't yet consume these API endpoints or implement sign-in UI. Backend APIs and MongoDB schema/auth are provided as a starter for integration. Use only music you own or are licensed to stream.
+## Music file hosting
+This serverless deployment stores track metadata/URLs in MongoDB; it does not upload large audio files into MongoDB or Vercel functions. Upload audio files to a storage provider (Cloudinary, Supabase Storage, S3, etc.) or a hosting bucket and store the playable URL as `audioUrl`. Cover images similarly can be external URLs.
+
+## Important limitation
+This package includes the API/backend starter but the existing frontend UI is still demo-based and does not yet have admin upload UI or wire every endpoint into the interface. Background playback/lock-screen behavior is browser/device-dependent and not guaranteed in a website. Use only audio you have rights to stream.
